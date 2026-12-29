@@ -1,0 +1,38 @@
+{
+  "name": "dsh-better-composer",
+  "version": "1.4.0",
+  "description": "Better Composer for DeepSeek Harness: fold composer toolbar plugins into a horizontal Tools menu, keep Codex quota beside it, and unify frosted-glass panels and Ask Guide cards. | 更好的对话框：把输入框里的工具插件收进横向菜单，Codex 额度紧邻工具，工具面板与提问引导卡片统一为毛玻璃。",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "author": "anon1220-sudo",
+  "homepage": "https://github.com/anon1220-sudo/dsh-better-composer#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/anon1220-sudo/dsh-better-composer.git"
+  },
+  "bugs": {
+    "url": "https://github.com/anon1220-sudo/dsh-better-composer/issues"
+  },
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "dsh-plugin",
+    "composer",
+    "ui"
+  ],
+  "engines": { "dsh": "^0.4.0-rc.1" },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": ["client.js", "index.js", "icon.svg", "locale/*.json", "cordis.patch.yml", "test.mjs", "README.md", "README_EN.md", "LICENSE"],
+  "scripts": { "test": "node --test test.mjs" },
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": { "platform": "web", "immediately": true, "inject": ["@deepseek-ai/dsh-client-ui-conversation"] }
+  }
+}
