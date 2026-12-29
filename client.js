@@ -3,7 +3,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react');
     const { createPortal } = require('react-dom');
-    const { createElement: h, useId, useLayoutEffect, useRef, useState } = React;
+    const { createElement: h, useEffect, useId, useLayoutEffect, useRef, useState } = React;
     const NS = 'dsh-better-composer';
     const LEFT = 'conversation.input.left';
     const words = {
@@ -406,9 +406,9 @@ window.__ModuleLoader__.load({
         let done = false;
         return () => { if (done) return; done = true; fn(); };
       }
-      function validId(id) {
+      function validId(id, builtin = false) {
         if (typeof id !== 'string' || !/^[a-z0-9][a-z0-9._:-]{1,79}$/i.test(id)) throw new TypeError(NS + ': id must be 2–80 letters, digits, dot, underscore, colon or hyphen');
-        if (id.startsWith('builtin.')) throw new Error(NS + ': the builtin. id prefix is reserved');
+        if (!builtin && id.startsWith('builtin.')) throw new Error(NS + ': the builtin. id prefix is reserved');
         if (placements.has(id) || adapters.has(id)) throw new Error(NS + ': "' + id + '" is already registered');
       }
       function registerSlot(input) {
@@ -423,18 +423,21 @@ window.__ModuleLoader__.load({
         notify();
         return once(() => { if (placements.get(id) === entry) { placements.delete(id); notify(); } });
       }
-      function registerAdapter(input) {
+      function registerAdapter(input, builtin = false) {
         const { id, plugin = null, description = '', css = '', setup = null } = input ?? {};
-        validId(id);
+        validId(id, builtin);
         if (plugin !== null && (typeof plugin !== 'string' || !plugin || plugin.length > 160)) throw new TypeError(NS + ': plugin must be a non-empty package name');
         if (typeof description !== 'string' || description.length > 500) throw new TypeError(NS + ': description must be a short string');
         if (typeof css !== 'string' || css.length > 200000) throw new TypeError(NS + ': css must be a string under 200 KB');
         if (setup !== null && typeof setup !== 'function') throw new TypeError(NS + ': setup must be a function');
-        const entry = Object.freeze({ id, plugin, description, css, setup, order:++seq, builtin:false });
+        const entry = Object.freeze({ id, plugin, description, css, setup, order:++seq, builtin });
         adapters.set(id, entry);
         notify();
         return once(() => { if (adapters.get(id) === entry) { adapters.delete(id); notify(); } });
       }
+      // Built-ins share the public validation and storage path, but are installed
+      // through the private factory before the public API can be reached.
+      registerAdapter(gitAdapter(), true);
       function slotFor(slot) {
         let best = null;
         for (const entry of placements.values()) {
@@ -446,7 +449,7 @@ window.__ModuleLoader__.load({
       const api = Object.freeze({
         apiVersion: 1,
         registerSlot,
-        registerAdapter,
+        registerAdapter: input => registerAdapter(input),
         inspect() {
           return {
             apiVersion: 1,
@@ -967,7 +970,6 @@ window.__ModuleLoader__.load({
         try { storage = window.localStorage; } catch {}
         const prefs = createPreferences(storage);
         const registry = createRegistry();
-        ctx.effect(() => registry.api.registerAdapter(gitAdapter()));
         ctx.provide('betterComposer', registry.api);
         ctx.effect(() => {
           const root = document.documentElement;
@@ -979,11 +981,14 @@ window.__ModuleLoader__.load({
           const off = prefs.subscribe(sync);
           return () => { off(); root.removeAttribute('data-bc-glass'); };
         });
-        ctx.slots.inject(LEFT, () => ctx.slots.register({ name:LEFT, id:NS, order:-1000, locale:NS,
-          inject:() => ({ internal:registry.internal, prefs }) }, Entry));
+        // Slot components receive only the host's standard props. Bind the
+        // plugin's own state through a wrapper instead of an unsupported
+        // `inject` option on the registration descriptor.
+        const BoundEntry = props => h(Entry, { ...props, internal:registry.internal, prefs });
+        const BoundSettings = props => h(SettingsPanel, { ...props, registry:registry.internal, preferences:prefs });
+        ctx.slots.inject(LEFT, () => ctx.slots.register({ name:LEFT, id:NS, order:-1000, locale:NS }, BoundEntry));
         ctx.slots.inject('settings.section', () => ctx.slots.register({ name:'settings.section', id:'dsh-better-composer',
-          order:85, label:() => t('title'), locale:NS,
-          inject:() => ({ prefs, registry:registry.internal, preferences:prefs, t }) }, SettingsPanel));
+          order:85, label:() => t('title'), locale:NS }, BoundSettings));
       },
     };
   },

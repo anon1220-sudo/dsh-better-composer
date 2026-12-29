@@ -1,6 +1,6 @@
 {
   "name": "dsh-better-composer",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Better Composer 2 for DeepSeek Harness: fold composer toolbar plugins into a horizontal Tools menu, keep Codex quota beside it, share dense frosted glass across plugins, add a settings page, and expose a public slot/adapter registry for the DSH plugin ecosystem. | 更好的对话框 2：把输入框工具收进横向菜单，保留 Codex 额度，统一插件毛玻璃，提供设置页和面向 DSH 插件生态的插槽/适配器注册接口。",
   "private": true,
   "type": "module",

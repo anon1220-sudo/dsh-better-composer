@@ -223,6 +223,8 @@ test('preferences default safely, persist only changes, reject malformed values 
 test('registry resolves slot priority, keeps locked slots, isolates adapters and cleans up once', () => {
   const { api, internal } = createRegistry();
   assert.equal(api.apiVersion, 1);
+  const builtinAdapter = api.inspect().adapters.find(entry => entry.id === 'builtin.git');
+  assert.ok(builtinAdapter && builtinAdapter.builtin && builtinAdapter.setup);
   assert.equal(internal.modeOf('conversation.input.left'), 'fold');
   assert.equal(internal.modeOf('conversation.input.permission'), 'keep');
   assert.equal(internal.modeOf('conversation.input.model'), 'keep');
@@ -239,6 +241,7 @@ test('registry resolves slot priority, keeps locked slots, isolates adapters and
   offDup();
   assert.throws(() => api.registerSlot({ id:'test.a', slot:'elsewhere', mode:'fold' }), /conversation\.input/);
   assert.throws(() => api.registerAdapter({ id:'test.bad', plugin:'x', setup:'nope' }), /setup/);
+  assert.throws(() => api.registerAdapter({ id:'builtin.external', plugin:'x' }), /prefix/);
   const offCss = api.registerAdapter({ id:'test.css', plugin:'my-plugin', description:'Hello', css:'.x { color:red }' });
   assert.equal(internal.css(), '.x { color:red }');
   const info = api.inspect().adapters.find(entry => entry.id === 'test.css');
@@ -260,7 +263,7 @@ test('settings and toolbar switch wiring is live, local and does not affect unop
     "ctx.provide('betterComposer', registry.api)",
     "label:() => t('title')",
     "name:'settings.section'",
-    'ctx.effect(() => registry.api.registerAdapter(gitAdapter()))',
+    "registerAdapter: input => registerAdapter(input)",
     "if (prefs.get().glass) root.setAttribute('data-bc-glass', 'on');",
     "return () => { off(); root.removeAttribute('data-bc-glass'); };",
     "const release = quotaEnabled ? placeQuota(right, quotaSeat.current) : () => {}",
@@ -274,4 +277,60 @@ test('settings and toolbar switch wiring is live, local and does not affect unop
   assert.ok(client.includes("data-bc-adapter-css"));
   assert.ok(client.includes("const borrowed = !!current?.groups.includes(el) && el.hasAttribute('data-bc-folded')"));
   assert.ok(css.includes('[data-slot] > [data-slot-item][data-bc-self]'));
+});
+test('the real client factory activates and registers its toolbar, settings and built-in Git adapter', () => {
+  let definition;
+  const sandbox = {
+    window: {
+      __ModuleLoader__: { load(input) { definition = input; } },
+      localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    },
+    console,
+  };
+  vm.runInNewContext(client, sandbox, { filename: 'client.js' });
+  assert.equal(definition.id, manifest.name);
+  function fakeRequire(name) {
+    if (name === 'react') return {
+      Fragment: Symbol('Fragment'), createElement: (type, props, ...children) => ({ type, props: props || {}, children }), useId: () => 'test',
+      useLayoutEffect() {}, useEffect() {}, useRef: value => ({ current: value }), useState: value => [typeof value === 'function' ? value() : value, () => {}],
+    };
+    if (name === 'react-dom') return { createPortal: () => null };
+    throw new Error('unexpected module request: ' + name);
+  }
+  const plugin = definition.factory(fakeRequire);
+  assert.deepEqual(Array.from(plugin.inject), ['slots', 'locale']);
+  const cleanups = [];
+  const registrations = [];
+  const services = new Map();
+  const root = { attrs: new Set(), setAttribute(name) { this.attrs.add(name); }, removeAttribute(name) { this.attrs.delete(name); } };
+  const ctx = {
+    effect(fn) { const dispose = fn(); if (typeof dispose === 'function') cleanups.push(dispose); },
+    provide(name, value) { services.set(name, value); },
+    locale: {
+      bind: () => key => key,
+      register: () => () => {},
+    },
+    slots: {
+      inject(name, fn) { return fn(); },
+      register(descriptor, component) { registrations.push({ descriptor, component }); return () => {}; },
+    },
+  };
+  sandbox.document = { documentElement: root };
+  plugin.apply(ctx);
+  assert.deepEqual(registrations.map(entry => entry.descriptor.name).sort(), ['conversation.input.left', 'settings.section']);
+  for (const entry of registrations) assert.equal('inject' in entry.descriptor, false);
+  const toolbar = registrations.find(entry => entry.descriptor.name === 'conversation.input.left');
+  const settings = registrations.find(entry => entry.descriptor.name === 'settings.section');
+  const toolbarElement = toolbar.component({ sessionId: 'test', t: key => key, useProjection: () => ({ active: false }) });
+  const toolbarRendered = toolbarElement.type(toolbarElement.props);
+  assert.equal(typeof toolbarRendered.type, 'function');
+  const settingsElement = settings.component({ t: key => key });
+  const settingsRendered = settingsElement.type(settingsElement.props);
+  assert.ok(Array.isArray(settingsRendered.children));
+  const registry = services.get('betterComposer');
+  assert.ok(registry);
+  assert.ok(registry.inspect().adapters.some(entry => entry.id === 'builtin.git' && entry.builtin));
+  assert.ok(root.attrs.has('data-bc-glass'));
+  cleanups.reverse().forEach(release => release());
+  assert.equal(root.attrs.has('data-bc-glass'), false);
 });
