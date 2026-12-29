@@ -7,7 +7,10 @@ const manifest = JSON.parse(read('package.json'));
 const client = read('client.js');
 // Execute the actual sizing and rollback helpers. No page or React mock.
 const helpers = client.slice(client.indexOf('const margin ='), client.indexOf('function borrow('));
-const { menuWidth, placement, wheelDistance, transaction, edgeState, revealOffset } = vm.runInNewContext(`${helpers}\n;({menuWidth,placement,wheelDistance,transaction,edgeState,revealOffset})`);
+const helperSource = `const NS = ${JSON.stringify(manifest.name)};\n${helpers}`;
+const { menuWidth, placement, wheelDistance, transaction, edgeState, revealOffset,
+  readPrefs, createPreferences, createRegistry, gitAdapter, DEFAULT_PREFS, PREFS_KEY } =
+  vm.runInNewContext(`${helperSource}\n;({menuWidth,placement,wheelDistance,transaction,edgeState,revealOffset,readPrefs,createPreferences,createRegistry,gitAdapter,DEFAULT_PREFS,PREFS_KEY})`);
 const css = client.slice(client.indexOf('const css ='), client.indexOf('function locate('));
 function rule(selector) {
   const exact = css.replace(/\/\*[\s\S]*?\*\//g, '').split('}').find(block => block.trimStart().startsWith(selector+' {'));
@@ -29,7 +32,10 @@ test('manifest, module id, patch and packaged locales agree', () => {
 });
 test('only tool groups are borrowed, never the statistics dock', () => {
   const locate = client.slice(client.indexOf('function locate('), client.indexOf('function placement('));
-  assert.match(locate, /const groups = \[plan, left, right\]/);
+  assert.match(locate, /service\.modeOf\(el\.getAttribute\('data-slot'\)\) === 'fold'/);
+  assert.match(locate, /for \(const el of Array\.from\(mount\.children\)\)/);
+  assert.match(locate, /el\.matches\?\.\('\[data-slot\]'\)/);
+  assert.match(locate, /el\.contains\(permission\) \|\| el\.contains\(model\)/);
   assert.doesNotMatch(locate, /data-composer-dock|composer\.dock/);
   assert.doesNotMatch(client, /usage\.current|bc-section|conversation\.composer\.dock/);
   assert.match(client, /\[data-composer-dock\] \{ flex-wrap:wrap/);
@@ -59,14 +65,15 @@ test('glass and motion have fallbacks', () => {
   assert.match(client, /prefers-reduced-motion:no-preference/);
 });
 test('tool panel and question cards share dense opaque-fallback frosted glass', () => {
-  const base = rule('.bc-panel, .dshpf-pop');
+  const base = rule('html[data-bc-glass="on"] .bc-panel, html[data-bc-glass="on"] .dshpf-pop');
   assert.match(base, /background:var\(--dsw-alias-bg-base\) !important/);
   assert.match(css, /color-mix\(in srgb,var\(--bc-tint\) 98%,transparent\)/);
   assert.match(css, /color-mix\(in srgb,var\(--bc-tint\) 95%,transparent\)/);
   assert.match(css, /-webkit-backdrop-filter:blur\(22px\) saturate\(125%\)/);
   assert.match(css, /backdrop-filter:blur\(22px\) saturate\(125%\)/);
-  assert.match(css, /\.bc-panel, \.dshpf-pop \{[^}]*background:[^}]*!important/);
-  assert.ok(css.includes('.bc-panel, .dshpf-pop { -webkit-backdrop-filter:none !important; backdrop-filter:none !important; background:Canvas !important;'));
+  assert.match(css, /html\[data-bc-glass="on"\] \.bc-panel, html\[data-bc-glass="on"\] \.dshpf-pop \{[^}]*background:[^}]*!important/);
+  assert.ok(css.includes('html[data-bc-glass="on"] .bc-panel, html[data-bc-glass="on"] .dshpf-pop { -webkit-backdrop-filter:none !important; backdrop-filter:none !important; background:Canvas !important;'));
+  assert.doesNotMatch(css, /(^|\n)\s*\.bc-panel, \.dshpf-pop \{/);
   assert.doesNotMatch(css, /var\(--bc-tint\) (?:8\d|7\d|6\d)%,transparent/);
 });
 test('slide from the trigger in either direction', () => {
@@ -193,4 +200,78 @@ test('independent instances, repeated opening, idempotent cleanup and live group
     close(); close(); assert.deepEqual([...held],[other]);
   }
   release(); assert.equal(held.size,0);
+});
+test('preferences default safely, persist only changes, reject malformed values and notify subscribers', () => {
+  const data = new Map([['junk', '{oops']]);
+  const storage = { getItem:key => data.get(key) ?? null, setItem:(key,value) => data.set(key,value), removeItem:key => data.delete(key) };
+  assert.deepEqual({...readPrefs(storage)}, {...DEFAULT_PREFS});
+  data.set(PREFS_KEY, JSON.stringify({ fold:false, quota:'yes', glass:false }));
+  assert.deepEqual({...readPrefs(storage)}, { fold:false, quota:true, glass:false });
+  const prefs = createPreferences(storage);
+  let calls = 0; const off = prefs.subscribe(() => calls++);
+  assert.equal(prefs.set({ fold:true }), true);
+  assert.equal(prefs.set({ fold:true, unknown:true }), false);
+  assert.deepEqual(JSON.parse(data.get(PREFS_KEY)), { fold:true, quota:true, glass:false });
+  assert.equal(calls, 1);
+  assert.equal(prefs.set({ quota:false, glass:false }), true);
+  assert.equal(calls, 2);
+  assert.equal(prefs.reset(), true);
+  assert.equal(data.has(PREFS_KEY), false);
+  assert.equal(calls, 3);
+  off(); prefs.set({ fold:false }); assert.equal(calls, 3);
+});
+test('registry resolves slot priority, keeps locked slots, isolates adapters and cleans up once', () => {
+  const { api, internal } = createRegistry();
+  assert.equal(api.apiVersion, 1);
+  assert.equal(internal.modeOf('conversation.input.left'), 'fold');
+  assert.equal(internal.modeOf('conversation.input.permission'), 'keep');
+  assert.equal(internal.modeOf('conversation.input.model'), 'keep');
+  assert.equal(internal.modeOf('conversation.input.right'), 'fold');
+  const offA = api.registerSlot({ id:'test.a', slot:'conversation.input.extra', mode:'fold', priority:1 });
+  const offB = api.registerSlot({ id:'test.b', slot:'conversation.input.extra', mode:'keep', priority:2 });
+  assert.equal(internal.modeOf('conversation.input.extra'), 'keep');
+  offB(); assert.equal(internal.modeOf('conversation.input.extra'), 'fold');
+  offB(); offA(); offA(); assert.equal(internal.modeOf('conversation.input.extra'), null);
+  assert.throws(() => api.registerSlot({ id:'test.locked', slot:'conversation.input.permission', mode:'fold' }), /reserved/);
+  assert.throws(() => api.registerSlot({ id:'builtin.x', slot:'conversation.input.x', mode:'fold' }), /prefix/);
+  const offDup = api.registerSlot({ id:'test.dup', slot:'conversation.input.dup', mode:'fold' });
+  assert.throws(() => api.registerSlot({ id:'test.dup', slot:'conversation.input.x', mode:'fold' }), /already registered/);
+  offDup();
+  assert.throws(() => api.registerSlot({ id:'test.a', slot:'elsewhere', mode:'fold' }), /conversation\.input/);
+  assert.throws(() => api.registerAdapter({ id:'test.bad', plugin:'x', setup:'nope' }), /setup/);
+  const offCss = api.registerAdapter({ id:'test.css', plugin:'my-plugin', description:'Hello', css:'.x { color:red }' });
+  assert.equal(internal.css(), '.x { color:red }');
+  const info = api.inspect().adapters.find(entry => entry.id === 'test.css');
+  assert.equal(info.plugin, 'my-plugin'); assert.equal(info.css, undefined); assert.equal(info.cssBytes, 16);
+  offCss(); assert.equal(internal.css(), '');
+});
+test('builtin Git adapter applies indentation only while attached and undoes its own changes', () => {
+  const style = new Map(); let observed = null;
+  const row = { style:{ paddingLeft:'34px', getPropertyValue:k => style.get(k) || '', setProperty:(k,v) => style.set(k,v), removeProperty:k => style.delete(k) } };
+  const adapter = gitAdapter();
+  assert.equal(adapter.plugin, 'dsh-ide-git');
+  const dispose = adapter.setup({ box:{}, items:() => [row], observe(fn) { observed = fn; fn(); } });
+  assert.equal(style.get('--bc-indent'), '34px');
+  style.delete('--bc-indent'); observed(); assert.equal(style.get('--bc-indent'), '34px');
+  dispose(); dispose(); assert.equal(style.has('--bc-indent'), false);
+});
+test('settings and toolbar switch wiring is live, local and does not affect unopened composers', () => {
+  for (const needle of [
+    "ctx.provide('betterComposer', registry.api)",
+    "label:() => t('title')",
+    "name:'settings.section'",
+    'ctx.effect(() => registry.api.registerAdapter(gitAdapter()))',
+    "if (prefs.get().glass) root.setAttribute('data-bc-glass', 'on');",
+    "return () => { off(); root.removeAttribute('data-bc-glass'); };",
+    "const release = quotaEnabled ? placeQuota(right, quotaSeat.current) : () => {}",
+    'quotaEnabled && keepQuotaVisible(right, quotaSeat.current, source =>',
+    "if (!settings.fold) return h(React.Fragment, null, h('template', { ref:marker }), h('style', null, css));",
+    "if (!settings.fold) { layoutRef.current = null; setLayout(null); return; }",
+  ]) assert.ok(client.includes(needle), needle);
+  assert.ok(css.includes('.bc-settings {'));
+  assert.match(css, /\.bc-switch\[aria-checked=true\]/);
+  assert.match(css, /@media \(prefers-reduced-motion:reduce\) \{ \.bc-switch,\.bc-switch span/);
+  assert.ok(client.includes("data-bc-adapter-css"));
+  assert.ok(client.includes("const borrowed = !!current?.groups.includes(el) && el.hasAttribute('data-bc-folded')"));
+  assert.ok(css.includes('[data-slot] > [data-slot-item][data-bc-self]'));
 });

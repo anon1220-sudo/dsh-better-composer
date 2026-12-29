@@ -2,7 +2,7 @@
 
 <h1 align="center">Better Composer · dsh-better-composer</h1>
 
-<p align="center"><strong>Fold a crowded DSH composer toolbar into one tidy horizontal menu.</strong></p>
+<p align="center"><strong>Fold a crowded DSH composer toolbar into one tidy horizontal menu — with a versioned integration API for other DSH plugins.</strong></p>
 
 <p align="center">
   <a href="https://github.com/deepseek-ai/deepseek-harness">DeepSeek Harness</a> ·
@@ -49,6 +49,8 @@ Better Composer does not rewrite other plugins. In the browser it temporarily gr
 - **Vertical pickers inside the menu**: the tool strip only scrolls horizontally. Git repository and branch selectors still scroll vertically, and long names and change counts wrap within their groups instead of being clipped or requiring a horizontal drag bar.
 - **One frosted-glass material**: the tool panel and Ask Guide's quick-settings popover and question cards share an opaque frosted finish — themed base mixed with the brand color, about 95–98% opacity in the main area, 22px backdrop blur, a fine border and a soft shadow. Forced colors, reduced transparency and missing backdrop-filter support fall back to solid theme colors.
 - **Follows DSH and system preferences**: colors use DSH theme tokens. The rail can grow taller for large text, narrow windows or long labels. With “reduce motion” enabled, slide-in and button transitions are disabled.
+- **Settings page (2.0.0)**: a **Better Composer** section in DSH Settings toggles toolbar folding, keeping the Codex quota beside **Tools**, and the shared frosted glass live. It can restore defaults and shows the tool outlets, registered placement rules and adapters discovered in the current session.
+- **Built for the plugin ecosystem (2.0.0)**: the client service `ctx.betterComposer` exposes a versioned registry. Other plugins can declare whether a `conversation.input.*` outlet is folded or kept, and can register adapters for their own layout inside the menu. See [Plugin integration API](docs/PLUGIN_API.md) for the contract, examples and limits. Plugins that do not integrate are still folded automatically by borrowing their whole native outlet.
 
 ## Installation
 
@@ -93,6 +95,7 @@ After enabling, a **Tools** button appears in the composer toolbar. Usage, cost,
 - **Controls in the menu**: plan mode, plugin-provided buttons and common right-side composer actions (such as voice, speed and Prompt Polish) live in the rail. Independent floating windows stay managed by their own plugins.
 - **Codex quick quota**: when `dsh-codex-subscription` is installed with quick quota enabled, its reading appears right of **Tools**. It uses the original plugin's account, selected period and percent/progress style, with no extra account query.
 - **Ask Guide cards**: with `dsh-help-me-to-ask` installed, its quick-settings popover and question cards use the same frosted material as the tool panel, without changing button positions or text contrast.
+- **Settings**: open the **Better Composer** section in DSH Settings. Changes apply immediately and are saved in this browser only (localStorage key `dsh-better-composer:settings.v2`); they do not sync across devices.
 
 ## Compatibility and fallbacks
 
@@ -102,6 +105,7 @@ After enabling, a **Tools** button appears in the composer toolbar. Usage, cost,
 | `dsh-codex-subscription` | 3.6.9 | Quick quota appears beside **Tools**; optional |
 | `dsh-ide-git` | 0.45.3 | Pickers scroll vertically in the menu; long names and counts wrap; optional |
 | `dsh-help-me-to-ask` | 1.0.5 | Quick settings and question cards share the frosted material; optional |
+| Other DSH client plugins | API v1 | Whole outlets are folded automatically; plugins can register slot rules or adapters through `ctx.betterComposer` when they need specific menu layout |
 
 - **Theme**: follows DSH light/dark theme tokens.
 - **Reduced motion**: with `prefers-reduced-motion`, the panel, paging and this plugin's button feedback do not animate.
@@ -113,8 +117,8 @@ After enabling, a **Tools** button appears in the composer toolbar. Usage, cost,
 
 - **Rollback at any time**: disable **Better Composer** in DSH's Plugins page and refresh to restore the native composer and the original look of other plugins. If the running version requires a restart, follow DSH's prompt.
 - **No changes to other packages**: DSH and other plugins' source files are never edited. The frosted-glass override ships inside this plugin's injected styles and is removed when the plugin is disabled.
-- **Local and private**: everything runs client-side inside the composer. The plugin adds no host service, RPC, network requests or persistent storage, and does not write conversation content.
-- **Compatibility boundary**: composer slot order and host DOM markers are not a stable public API. A DSH upgrade or another plugin that changes the composer layout may break the layout. Disabling this plugin restores the original composer. Styling is adapted to the versions above; others are untested.
+- **Local and private**: everything runs client-side inside the composer. The plugin adds no host service, RPC or network requests. Only its three switches are stored in the current browser's localStorage; it does not read conversation content or change other plugins' settings.
+- **Compatibility boundary**: the plugin registry is this plugin's own API, not an official DSH API; composer slot order and host DOM markers are not stable public APIs either. A DSH upgrade or another plugin that changes the composer layout may break the layout. Disabling this plugin restores the original composer. Styling is adapted to the versions above; others are untested.
 - **Separate floating windows**: independent floating windows and non-standard areas are not rewritten; some third-party popovers may be covered or misplaced while the menu is open.
 - **Verification scope**: the repository tests cover logic and style constraints, not real browser rendering or visual acceptance across themes and high-contrast modes.
 
@@ -125,6 +129,8 @@ This is a build-free DSH client bundle with one browser entry and an empty host 
 ```text
 dsh-better-composer/
 ├── client.js          # Browser entry: styles, slot registration, React portals and horizontal rail
+├── api.d.ts           # TypeScript shape of the ctx.betterComposer client registry
+├── docs/PLUGIN_API.md # How third-party plugins register placement rules and adapters
 ├── index.js           # Host entry: no service, RPC or storage
 ├── cordis.patch.yml   # Bundle mount declaration
 ├── locale/            # Plugin-page name and description (zh/en)
@@ -142,6 +148,9 @@ dsh-better-composer/
 - Only while the menu is open, it temporarily portals the native plan controls and two tool groups into the menu, then puts every group back in reverse order on close, error or unmount. Individual React children are never moved. The statistics dock (`conversation.composer.dock`) is never borrowed.
 - Horizontal wheel handling is local to the tool rail. Vertical scrolling inside nested pickers, native horizontal gestures, zoom and events already handled elsewhere are left alone.
 - Shared glass styles live in a `<style>` injected by this plugin. For `dsh-help-me-to-ask` cards, only the outer background, border and shadow are overridden; geometry, positioning, scrolling and JavaScript behavior remain untouched.
+- **Dynamic outlets**: placement no longer hard-codes `plan`/`left`/`right`. The plugin scans the composer toolbar's direct `[data-slot]` children and applies the public registry's rules; permission, model and the entry anchor are protected.
+- **Preferences and registry**: `createPreferences` owns local settings; `createRegistry` owns slot rules, adapters, CSS and diagnostics. React views subscribe and update without a page reload.
+- **Built-in adapter**: `gitAdapter` registers through the same public `registerAdapter` contract. Ask Guide's frosted glass stays in this plugin's preference-controlled styles.
 
 ### Tests
 

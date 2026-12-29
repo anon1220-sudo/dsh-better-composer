@@ -1,7 +1,7 @@
 {
   "name": "dsh-better-composer",
-  "version": "1.4.0",
-  "description": "Better Composer for DeepSeek Harness: fold composer toolbar plugins into a horizontal Tools menu, keep Codex quota beside it, and unify frosted-glass panels and Ask Guide cards. | 更好的对话框：把输入框里的工具插件收进横向菜单，Codex 额度紧邻工具，工具面板与提问引导卡片统一为毛玻璃。",
+  "version": "2.0.0",
+  "description": "Better Composer 2 for DeepSeek Harness: fold composer toolbar plugins into a horizontal Tools menu, keep Codex quota beside it, share dense frosted glass across plugins, add a settings page, and expose a public slot/adapter registry for the DSH plugin ecosystem. | 更好的对话框 2：把输入框工具收进横向菜单，保留 Codex 额度，统一插件毛玻璃，提供设置页和面向 DSH 插件生态的插槽/适配器注册接口。",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -29,7 +29,7 @@
     "./icon": "./icon.svg",
     "./package.json": "./package.json"
   },
-  "files": ["client.js", "index.js", "icon.svg", "locale/*.json", "cordis.patch.yml", "test.mjs", "README.md", "README_EN.md", "LICENSE"],
+  "files": ["client.js", "index.js", "icon.svg", "locale/*.json", "cordis.patch.yml", "test.mjs", "README.md", "README_EN.md", "docs/PLUGIN_API.md", "api.d.ts", "LICENSE"],
   "scripts": { "test": "node --test test.mjs" },
   "dsh": {
     "bundle": { "patch": "./cordis.patch.yml" },
